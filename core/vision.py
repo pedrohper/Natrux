@@ -342,10 +342,29 @@ class Vision:
         return DEFAULT_OY if self.offset_y is None else self.offset_y
 
     def in_game(self, f):
-        """Bee Swarm chargé : le mot « Pollen » de la barre du haut est affiché. On ne regarde plus la
-        clarté des étiquettes : devant une ruche sombre elles s'assombrissent, et la macro attendait
-        le chargement alors qu'on était déjà dans le jeu."""
-        return self.pollen_label(f) is not None
+        """Bee Swarm chargé : le mot « Pollen » de la barre du haut est affiché."""
+        if self.pollen_label(f) is not None:
+            return True
+        if f is None:
+            return False
+        try:
+            import io, subprocess
+            from PIL import Image
+            W = f.shape[1]
+            strip = self.sub(f, W // 4, 0, W // 2, 75)
+            if strip.size == 0:
+                return False
+            dark = (strip[:, :, 0] < 90) & (strip[:, :, 1] < 90) & (strip[:, :, 2] < 90)
+            bw = Image.fromarray(np.where(dark, 0, 255).astype(np.uint8))
+            buf = io.BytesIO()
+            bw.save(buf, format="PPM")
+            r = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "6"],
+                               input=buf.getvalue(), stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, timeout=2)
+            txt = r.stdout.decode("utf-8", "ignore").lower()
+            return "honey" in txt or "pollen" in txt
+        except Exception:
+            return False
 
     # ----- détecteurs (mêmes zones et tolérances que Natro) -----
     def hive_visible(self, f):
@@ -440,19 +459,54 @@ class Vision:
         W = f.shape[1]
         return find(self.sub(f, W // 2 - 150, self.oy(f) + 40, 350, 60), template("colhey"), 5) is not None
 
+    def _banner_text(self, f):
+        """DPI-independent fallback for Sober/Android scaled top-center blue action banners."""
+        if f is None:
+            return ""
+        W = f.shape[1]
+        area = self.sub(f, W // 2 - 220, self.oy(f) + 30, 440, 125)
+        if area.size == 0:
+            return ""
+        blue = (area[:, :, 0] < 95) & (area[:, :, 1] > 95) & (area[:, :, 1] < 185) & (area[:, :, 2] > 180)
+        if int(blue.sum()) < 1500:
+            return ""
+        try:
+            import io, subprocess
+            from PIL import Image
+            white = (area[:, :, 0] > 200) & (area[:, :, 1] > 200) & (area[:, :, 2] > 200)
+            bw = Image.fromarray(np.where(white, 0, 255).astype(np.uint8))
+            buf = io.BytesIO()
+            bw.save(buf, format="PPM")
+            r = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "6"],
+                               input=buf.getvalue(), stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL, timeout=2)
+            return r.stdout.decode("utf-8", "ignore").strip().lower()
+        except Exception:
+            return ""
+
     def confirm_at_hive(self, f):
         W = f.shape[1]
         area = self.sub(f, W // 2 - 200, self.oy(f), 400, 125)
-        return (find(area, template("makehoney"), 2) is not None
-                or find(area, template("collectpollen"), 2) is not None)
+        if (find(area, template("makehoney"), 2) is not None
+                or find(area, template("collectpollen"), 2) is not None):
+            return True
+        txt = self._banner_text(f)
+        return any(w in txt for w in ("make honey", "collect pollen", "flower fields", "stop making"))
 
     def make_honey(self, f):
         W = f.shape[1]
-        return find(self.sub(f, W // 2 - 200, self.oy(f) + 36, 400, 120), template("makehoney"), 2) is not None
+        if find(self.sub(f, W // 2 - 200, self.oy(f) + 36, 400, 120), template("makehoney"), 2) is not None:
+            return True
+        txt = self._banner_text(f)
+        if any(w in txt for w in ("collect", "pollen", "flower", "field", "stop")):
+            return False
+        return "make" in txt and "honey" in txt
 
     def e_prompt(self, f):
         W = f.shape[1]
-        return find(self.sub(f, W // 2 - 200, self.oy(f) + 36, 400, 120), template("e_button"), 2) is not None
+        if find(self.sub(f, W // 2 - 200, self.oy(f) + 36, 400, 120), template("e_button"), 2) is not None:
+            return True
+        return bool(self._banner_text(f))
 
     def e_button_high(self, f):
         """nm_imgSearch("e_button.png", 30, "high")"""
@@ -461,7 +515,10 @@ class Vision:
 
     def cannon(self, f):
         W = f.shape[1]
-        return find(self.sub(f, W // 2 - 200, self.oy(f), 400, 125), template("cannon"), 2) is not None
+        if find(self.sub(f, W // 2 - 200, self.oy(f), 400, 125), template("cannon"), 2) is not None:
+            return True
+        txt = self._banner_text(f)
+        return any(w in txt for w in ("cannon", "fire", "launch"))
 
     def balloon(self, f):
         H, W = f.shape[:2]

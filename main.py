@@ -649,7 +649,13 @@ class App:
         self.kb = None
         self.kb_error = None
         try:
-            self.kb = VirtualKeyboard()
+            if os.environ.get("NATRUX_USE_VNC") == "1":
+                from core.vnc_input import VncInput
+                self.kb = VncInput()
+            elif os.environ.get("NATRUX_USE_XTEST") == "1":
+                self.kb = background.XTestInput(os.environ.get("DISPLAY", ":0"))
+            else:
+                self.kb = VirtualKeyboard()
         except Exception as exc:  # noqa: BLE001
             self.kb_error = str(exc)
 

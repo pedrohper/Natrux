@@ -63,9 +63,19 @@ def locate_item(e, f, item, top):
                      key=lambda v: v[1])
         # le titre commence par ce mot (rien avant lui sur la ligne) et a les mêmes mots ensuite
         before = [v for v in titles if abs((v[2] + v[4] // 2) - cy) <= 14 and v[1] < w[1]]
-        if before or len(row) != len(parts) or not all(same(v[0], p) for v, p in zip(row, parts)):
+        if not before and len(row) == len(parts) and all(same(v[0], p) for v, p in zip(row, parts)):
+            return top + cy + 18                        # l'icône, un peu sous le titre
+    # Sober OCR fallback: tolerate stray punctuation/count tokens on the same title row
+    seen_y = []
+    for w in titles:
+        cy = w[2] + w[4] // 2
+        if any(abs(cy - sy) <= 16 for sy in seen_y):
             continue
-        return top + cy + 18                            # l'icône, un peu sous le titre
+        seen_y.append(cy)
+        row = sorted((v for v in titles if abs((v[2] + v[4] // 2) - cy) <= 16), key=lambda v: v[1])
+        line = " ".join(v[0].lower().strip(" .,:|") for v in row)
+        if want in line:
+            return top + cy + 18
     return None
 
 

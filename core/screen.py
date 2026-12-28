@@ -69,10 +69,17 @@ class Screen:
                 with factory() as s:
                     shot = s.grab(s.monitors[0])
                     return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+            if self.backend == "grim":
+                import io
+                r = subprocess.run(["grim", "-t", "ppm", "-"], timeout=10,
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                if r.returncode != 0 or not r.stdout:
+                    raise RuntimeError("empty grim capture")
+                with Image.open(io.BytesIO(r.stdout)) as im:
+                    return im.convert("RGB")
             cmd_for = {
                 "spectacle (KDE)": lambda p: ["spectacle", "-b", "-n", "-f", "-o", p],
                 "gnome-screenshot": lambda p: ["gnome-screenshot", "-f", p],
-                "grim": lambda p: ["grim", p],
             }
             if self.backend in cmd_for:
                 fd, path = tempfile.mkstemp(suffix=".png", prefix="ruche_")

@@ -81,19 +81,28 @@ class Night:
         e = self.e
         e.reset_character(convert=False)
         e.set_phase("Confirming night")
-        for _ in range(10):
-            e.tap("rot_up")
-        for _ in range(7):
-            e.tap("zoom_out")
-            e.wait(0.025)
-        f = e.frame()
+        f0 = e.frame()
         night = False
-        if f is not None:
-            H, W = f.shape[:2]
-            area = e.vision.sub(f, 300, H // 2 + 50, W - 600, H // 2 - 50)
-            night = any(count_blocks(area, c, 0, 10, 10, 1) for c in CONFIRM_COLORS)
-        for _ in range(4):
-            e.tap("rot_down")
+        if f0 is not None:
+            H0, W0 = f0.shape[:2]
+            # Sober/Beesmas fallback: at night BSS sky is pitch-black/navy (R<30, G<35, B<55)
+            sky = f0[30:H0 // 2, :]
+            dark_ratio = float(((sky[:, :, 0] < 30) & (sky[:, :, 1] < 35) & (sky[:, :, 2] < 55)).mean())
+            if dark_ratio >= 0.12:
+                night = True
+        if not night:
+            for _ in range(10):
+                e.tap("rot_up")
+            for _ in range(7):
+                e.tap("zoom_out")
+                e.wait(0.025)
+            f = e.frame()
+            if f is not None:
+                H, W = f.shape[:2]
+                area = e.vision.sub(f, 300, H // 2 + 50, W - 600, H // 2 - 50)
+                night = any(count_blocks(area, c, 8, 10, 10, 1) for c in CONFIRM_COLORS)
+            for _ in range(4):
+                e.tap("rot_down")
         e.log("Night confirmed." if night else "Not night after all.")
         return night
 
@@ -125,6 +134,25 @@ class Night:
         for n in (2, 3):
             if find(area, img(f"kill/viciousbee__found__{n}"), 5) is not None:
                 return "found"
+        # Sober OCR fallback: bottom-right system toast + top-right/top-left notification area
+        try:
+            import subprocess
+            from PIL import Image
+            import io
+            toast = f[max(0, H - 260):max(1, H - 40), max(0, W - 520):W]
+            buf = io.BytesIO()
+            Image.fromarray(toast).save(buf, format="PPM")
+            txt = subprocess.run(
+                ["tesseract", "stdin", "stdout", "--psm", "6"],
+                input=buf.getvalue(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3,
+            ).stdout.decode("utf-8", "ignore").lower()
+            if "vicious" in txt:
+                if "defeat" in txt or "killed" in txt:
+                    return "dead"
+                if "attack" in txt or "discover" in txt or "level" in txt or "spotted" in txt:
+                    return "found"
+        except Exception:
+            pass
         return None
 
     def walk_check(self, steps, search=True):
