@@ -484,6 +484,29 @@ def _blender_times(c, start_rot, now):
         r = (r + 1) % 3
 
 
+def _blender_match(e, item, sx, sy, W, cy):
+    """Détecte l'objet dans le Blender : template Natro d'abord, puis OCR du titre (Sober)."""
+    if seek(e, f"general/{item}B", sx, sy, 170, 245, 2):
+        return True
+    try:
+        import io, subprocess
+        from PIL import Image
+        f = e.frame()
+        if f is None:
+            return False
+        box = e.vision.sub(f, max(0, sx - 20), max(0, sy - 20), 600, 160)
+        buf = io.BytesIO()
+        Image.fromarray(box).save(buf, format="PPM")
+        txt = subprocess.run(
+            ["tesseract", "stdin", "stdout", "--psm", "6"],
+            input=buf.getvalue(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3,
+        ).stdout.decode("utf-8", "ignore").lower()
+        want = pretty(item).lower()
+        return want in txt or item.lower() in txt.replace(" ", "")
+    except Exception:
+        return False
+
+
 def blender(e):
     c = e.cfg.setdefault("blender", {"enabled": False, "rot": 0, "last_rot": 0, "claim": False})
     slots = _blender_slots(c)
@@ -518,7 +541,7 @@ def blender(e):
         rot = c.get("rot", 0)
         s = slots[rot]
         for i in range(60):
-            if seek(e, f"general/{s['item']}B", sx, sy, 170, 245, 2):
+            if _blender_match(e, s["item"], sx, sy, W, cy):
                 e.wait(0.2)
                 if seek(e, "general/NoItems", sx, sy, 553, 400, 2):
                     e.log(f"Blender: no {pretty(s['item'])} left.")

@@ -320,6 +320,18 @@ def inventory_search(e, item, max_scrolls=70, group=(), word=""):
                 break
             if not near and not word:
                 start = inv.page                             # 2e passage, décalé
+    if y is None and word:
+        # Sober fallback: direct downward sweep from current/near position in case scrollbar stopped early
+        for _ in range(10):
+            f_sw, top_sw = inv.view()
+            if f_sw is None:
+                break
+            y = locate_item(e, f_sw, item, top_sw)
+            if y is not None and y <= f_sw.shape[0] * 0.88:
+                break
+            y = None
+            e.scroll_at(120, top_sw + 120, -3)
+            e.wait(0.25)
     if y is None:
         return None                                          # on garde la mémoire : il peut être posé
     at = round(getattr(inv, "at", 0))
