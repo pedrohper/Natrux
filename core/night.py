@@ -85,10 +85,11 @@ class Night:
         night = False
         if f0 is not None:
             H0, W0 = f0.shape[:2]
-            # Sober/Beesmas fallback: at night BSS sky is pitch-black/navy (R<30, G<35, B<55)
-            sky = f0[30:H0 // 2, :]
-            dark_ratio = float(((sky[:, :, 0] < 30) & (sky[:, :, 1] < 35) & (sky[:, :, 2] < 55)).mean())
-            if dark_ratio >= 0.12:
+            # Sober/Beesmas fallback: true night has pitch-dark sky AND almost zero bright-blue day sky
+            sky = f0[40:H0 // 3, W0 // 4:3 * W0 // 4]
+            dark_sky = float(((sky[:, :, 0] < 25) & (sky[:, :, 1] < 30) & (sky[:, :, 2] < 50)).mean())
+            blue_sky = float(((sky[:, :, 2] > 170) & (sky[:, :, 1] > 130) & (sky[:, :, 2].astype(int) - sky[:, :, 0].astype(int) > 20)).mean())
+            if dark_sky >= 0.30 and blue_sky < 0.03:
                 night = True
         if not night:
             for _ in range(10):
